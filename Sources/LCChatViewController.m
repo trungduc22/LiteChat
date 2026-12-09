@@ -5,6 +5,13 @@
 #import "LCConversationsViewController.h"
 #import "LCSettingsViewController.h"
 
+static NSString *LCSafePrefix(NSString *str, NSUInteger maxLen) {
+    if (!str || str.length <= maxLen) return str ?: @"";
+    NSRange seq = [str rangeOfComposedCharacterSequenceAtIndex:maxLen];
+    NSUInteger end = seq.location != NSNotFound ? seq.location : maxLen;
+    return [str substringToIndex:end];
+}
+
 #pragma mark - Lightweight Markdown Formatter
 
 static NSAttributedString *LCFormatMessageText(NSString *rawText, UIColor *textColor, BOOL isUserBubble) {
@@ -165,6 +172,9 @@ static NSArray<NSString *> *LCExtractCodeBlocks(NSString *rawText) {
         _thoughtHeightZero = [_thoughtCard.heightAnchor constraintEqualToConstant:0];
         _thoughtTopSpacing = [_thoughtCard.topAnchor constraintEqualToAnchor:_roleLabel.bottomAnchor constant:6];
 
+        NSLayoutConstraint *thoughtBottom = [_thoughtLabel.bottomAnchor constraintEqualToAnchor:_thoughtCard.bottomAnchor constant:-7];
+        thoughtBottom.priority = UILayoutPriorityDefaultHigh;
+
         [NSLayoutConstraint activateConstraints:@[
             [_bubbleView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:5],
             [_bubbleView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-5],
@@ -179,7 +189,7 @@ static NSArray<NSString *> *LCExtractCodeBlocks(NSString *rawText) {
             [_thoughtCard.trailingAnchor constraintEqualToAnchor:_bubbleView.trailingAnchor constant:-10],
 
             [_thoughtLabel.topAnchor constraintEqualToAnchor:_thoughtCard.topAnchor constant:7],
-            [_thoughtLabel.bottomAnchor constraintEqualToAnchor:_thoughtCard.bottomAnchor constant:-7],
+            thoughtBottom,
             [_thoughtLabel.leadingAnchor constraintEqualToAnchor:_thoughtCard.leadingAnchor constant:9],
             [_thoughtLabel.trailingAnchor constraintEqualToAnchor:_thoughtCard.trailingAnchor constant:-9],
 
@@ -226,7 +236,7 @@ static NSArray<NSString *> *LCExtractCodeBlocks(NSString *rawText) {
         _thoughtCard.backgroundColor = [LCTheme thoughtBubbleColor];
         NSString *t = msg.thoughtText;
         if (!msg.thoughtExpanded && t.length > 260) {
-            t = [[t substringToIndex:260] stringByAppendingString:@"… (chạm để xem hết suy luận)"];
+            t = [LCSafePrefix(t, 260) stringByAppendingString:@"… (chạm để xem hết suy luận)"];
         }
         _thoughtLabel.text = [NSString stringWithFormat:@"Suy luận:\n%@", t];
         _thoughtLabel.textColor = [LCTheme accentPurple];
@@ -650,7 +660,7 @@ static NSArray<NSString *> *LCExtractCodeBlocks(NSString *rawText) {
     conv.modelId = st.modelId;
     conv.updatedAt = [[NSDate date] timeIntervalSince1970];
     if (conv.messages.count == 0 && prompt.length > 0) {
-        conv.title = prompt.length > 36 ? [[prompt substringToIndex:36] stringByAppendingString:@"…"] : prompt;
+        conv.title = prompt.length > 36 ? [LCSafePrefix(prompt, 36) stringByAppendingString:@"…"] : prompt;
     }
 
     LCMessage *userMsg = [LCMessage messageWithRole:@"user" text:(prompt.length ? prompt : @"Phân tích ảnh này giúp tôi.")];
@@ -660,9 +670,9 @@ static NSArray<NSString *> *LCExtractCodeBlocks(NSString *rawText) {
     _inputView.text = @"";
     [self textViewDidChange:_inputView];
     [self clearPendingImage];
-    [_inputView resignFirstResponder];
 
     [self startStreamingResponseForConversation:conv];
+    [_inputView resignFirstResponder];
 }
 
 - (void)startStreamingResponseForConversation:(LCConversation *)conv {
@@ -734,9 +744,12 @@ static NSArray<NSString *> *LCExtractCodeBlocks(NSString *rawText) {
 }
 
 - (void)scrollToBottomAnimated:(BOOL)animated {
-    NSInteger count = (NSInteger)[LCConversationStore shared].activeConversation.messages.count;
-    if (count <= 0) return;
-    NSIndexPath *last = [NSIndexPath indexPathForRow:count - 1 inSection:0];
+    NSInteger modelCount = (NSInteger)[LCConversationStore shared].activeConversation.messages.count;
+    if (modelCount <= 0 || [_tableView numberOfSections] <= 0) return;
+    NSInteger tableRows = [_tableView numberOfRowsInSection:0];
+    NSInteger targetRow = MIN(modelCount, tableRows) - 1;
+    if (targetRow < 0) return;
+    NSIndexPath *last = [NSIndexPath indexPathForRow:targetRow inSection:0];
     [_tableView scrollToRowAtIndexPath:last atScrollPosition:UITableViewScrollPositionBottom animated:animated];
 }
 

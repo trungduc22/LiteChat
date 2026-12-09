@@ -33,7 +33,6 @@
 
 - (void)cancelCurrentRequest {
     NSURLSessionDataTask *task = _activeTask;
-    _activeTask = nil;
     if (task) [task cancel];
 }
 
@@ -195,7 +194,12 @@
                     onThoughtDelta:(void (^)(NSString *delta))onThoughtDelta
                        onTextDelta:(void (^)(NSString *delta))onTextDelta
                       onCompletion:(void (^)(NSError * _Nullable error))onCompletion {
-    [self cancelCurrentRequest];
+    NSURLSessionDataTask *prev = _activeTask;
+    _activeTask = nil;
+    _onThought = nil;
+    _onText = nil;
+    _onDone = nil;
+    if (prev) [prev cancel];
 
     BOOL isGemini = NO;
     NSError *buildErr = nil;
@@ -355,7 +359,7 @@ didReceiveResponse:(NSURLResponse *)response
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(nullable NSError *)error {
     (void)session;
-    if (task != _activeTask && _activeTask != nil) return;
+    if (task != _activeTask) return;
     _activeTask = nil;
     if (_completed) return;
     _completed = YES;
@@ -416,8 +420,13 @@ didReceiveResponse:(NSURLResponse *)response
         id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         if (code >= 400 || ![obj isKindOfClass:NSDictionary.class]) {
             NSString *msg = [NSString stringWithFormat:@"HTTP %ld", (long)code];
-            if ([obj isKindOfClass:NSDictionary.class] && [obj[@"error"][@"message"] isKindOfClass:NSString.class]) {
-                msg = obj[@"error"][@"message"];
+            if ([obj isKindOfClass:NSDictionary.class]) {
+                id errObj = obj[@"error"];
+                if ([errObj isKindOfClass:NSDictionary.class] && [errObj[@"message"] isKindOfClass:NSString.class]) {
+                    msg = errObj[@"message"];
+                } else if ([errObj isKindOfClass:NSString.class]) {
+                    msg = errObj;
+                }
             }
             dispatch_async(dispatch_get_main_queue(), ^{
                 completion(nil, [self errorWithCode:code message:msg]);

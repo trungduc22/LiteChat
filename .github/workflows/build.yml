@@ -2,7 +2,7 @@ name: LiteChat CI & Release
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'feat/**', 'fix/**' ]
     tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
@@ -83,14 +83,14 @@ jobs:
             --app-dir build/LiteChat.app \
             --control packaging/control \
             --out-dir dist \
-            --version 2.0.0
+            --version 2.0.1
 
           (cd dist && shasum -a 256 LiteChat-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: LiteChat-2.0.0-iOS-packages
+          name: LiteChat-2.0.1-iOS-packages
           path: dist/*
           if-no-files-found: error
 

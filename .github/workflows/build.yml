@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p .sdks
-          curl -fsSL "https://github.com/theos/sdks/releases/download/master-136c13c/iPhoneOS13.7.sdk.tar.xz" -o /tmp/sdk13.7.tar.xz
+          curl -fsSL "https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS13.7.sdk.tar.xz" -o /tmp/sdk13.7.tar.xz
           tar -xf /tmp/sdk13.7.tar.xz -C .sdks
 
       - name: Generate AppIcons & Compile LiteChat arm64 (minos 10.0)

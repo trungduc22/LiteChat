@@ -1,0 +1,104 @@
+name: LiteChat CI & Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout LiteChat
+        uses: actions/checkout@v4
+
+      - name: Cache & fetch iPhoneOS13.7.sdk for clean iOS 10.0+ compatibility
+        id: sdk
+        uses: actions/cache@v4
+        with:
+          path: .sdks/iPhoneOS13.7.sdk
+          key: theos-iphoneos13.7-sdk-v1
+
+      - name: Download iPhoneOS13.7.sdk on cache miss
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p .sdks
+          curl -fsSL "https://github.com/theos/sdks/releases/download/master-136c13c/iPhoneOS13.7.sdk.tar.xz" -o /tmp/sdk13.7.tar.xz
+          tar -xf /tmp/sdk13.7.tar.xz -C .sdks
+
+      - name: Generate AppIcons & Compile LiteChat arm64 (minos 10.0)
+        run: |
+          set -euo pipefail
+          python3 scripts/package_ios.py icons Resources
+
+          SDK_PATH="$PWD/.sdks/iPhoneOS13.7.sdk"
+          if [ ! -d "$SDK_PATH" ]; then
+            echo "Missing iPhoneOS13.7.sdk" >&2
+            exit 1
+          fi
+
+          mkdir -p build/LiteChat.app build/obj dist
+          CFLAGS="-arch arm64 -isysroot $SDK_PATH -miphoneos-version-min=10.0 -O2 -Wall -Wextra -Werror -Werror=unguarded-availability-new -fobjc-arc -fblocks"
+
+          OBJS=""
+          for f in Sources/*.m; do
+            out="build/obj/$(basename "$f").o"
+            xcrun clang $CFLAGS -c "$f" -o "$out"
+            OBJS="$OBJS $out"
+          done
+
+          xcrun clang -arch arm64 -isysroot "$SDK_PATH" -miphoneos-version-min=10.0 \
+            -Wl,-no_fixup_chains $OBJS \
+            -framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore \
+            -o build/LiteChat.app/LiteChat
+
+          cp Resources/Info.plist build/LiteChat.app/
+          cp Resources/*.png build/LiteChat.app/
+
+          echo "=== Pre-vtool load commands ==="
+          otool -l build/LiteChat.app/LiteChat | grep -A 4 -E 'LC_VERSION_MIN_IPHONEOS|LC_BUILD_VERSION|LC_DYLD' || true
+
+          if ! otool -l build/LiteChat.app/LiteChat | grep -q "LC_VERSION_MIN_IPHONEOS"; then
+            if command -v vtool >/dev/null 2>&1; then
+              vtool -set-version-min iphoneos 10.0 13.7 -replace -output build/LiteChat.app/LiteChat.vtool build/LiteChat.app/LiteChat
+              mv build/LiteChat.app/LiteChat.vtool build/LiteChat.app/LiteChat
+            fi
+          fi
+
+          chmod +x build/LiteChat.app/LiteChat
+          codesign --force --sign - --entitlements Resources/LiteChat.entitlements build/LiteChat.app
+          codesign -v --strict build/LiteChat.app
+
+          echo "=== Verified load commands ==="
+          otool -l build/LiteChat.app/LiteChat | grep -A 4 -E 'LC_VERSION_MIN_IPHONEOS|LC_BUILD_VERSION|LC_CODE_SIGNATURE' || true
+
+          python3 scripts/package_ios.py package \
+            --app-dir build/LiteChat.app \
+            --control packaging/control \
+            --out-dir dist \
+            --version 2.0.0
+
+          (cd dist && sha256sum LiteChat-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiteChat-2.0.0-iOS-packages
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "LiteChat ${{ github.ref_name }} (iOS 10.0 – 18)"
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: dist/*

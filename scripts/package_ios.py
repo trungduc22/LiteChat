@@ -94,7 +94,7 @@ def inspect_macho(path: Path) -> dict:
 
     for _ in range(ncmds):
         cmd, cmdsize = struct.unpack_from("<II", data, off)
-        if cmd == 0x24:  # LC_VERSION_MIN_IPHONEOS
+        if cmd == 0x25:  # LC_VERSION_MIN_IPHONEOS
             v, s = struct.unpack_from("<II", data, off + 8)
             minos, sdk = fmt_ver(v), fmt_ver(s)
             link_fmt = "LC_VERSION_MIN_IPHONEOS"
